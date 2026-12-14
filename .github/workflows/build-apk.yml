@@ -1,0 +1,79 @@
+name: Build DragonBoatStrengthPro APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Build Signed Android APK (ubuntu-latest)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Extract Source Archive If Present
+        run: |
+          if [ -f "project.zip" ]; then
+            unzip -o project.zip
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Generate 25-Year Self-Signed Release Keystore
+        run: |
+          mkdir -p keystore
+          keytool -genkeypair \
+            -v \
+            -keystore keystore/dragonboat-release.jks \
+            -storepass dragonboat2026 \
+            -keypass dragonboat2026 \
+            -alias dragonboat \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 9125 \
+            -dname "CN=Dragon Boat Strength Pro, OU=Paddling, O=DragonBoat, L=HK, S=HK, C=HK"
+
+      - name: Build Signed Release APK
+        env:
+          RELEASE_KEYSTORE_PATH: ${{ github.workspace }}/keystore/dragonboat-release.jks
+          RELEASE_STORE_PASSWORD: dragonboat2026
+          RELEASE_KEY_ALIAS: dragonboat
+          RELEASE_KEY_PASSWORD: dragonboat2026
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Prepare and Verify DragonBoatStrengthPro.apk
+        run: |
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            echo "ERROR: APK not found at $APK_SRC"
+            find app/build/outputs/apk -maxdepth 4
+            exit 1
+          fi
+          mkdir -p dist
+          cp "$APK_SRC" dist/DragonBoatStrengthPro.apk
+          ls -lh dist/DragonBoatStrengthPro.apk
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose dist/DragonBoatStrengthPro.apk
+          fi
+
+      - name: Upload DragonBoatStrengthPro.apk Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DragonBoatStrengthPro-APK
+          path: dist/DragonBoatStrengthPro.apk
+          retention-days: 90
